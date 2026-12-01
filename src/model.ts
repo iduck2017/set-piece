@@ -4,7 +4,10 @@ import { depService } from "./dep/dep-service";
 import { decorConsumerRegistry } from "./decor/decor-consumer-registry";
 import { decorService } from "./decor/decor-service";
 import { effectRegistry } from "./effect/effect-registry";
-import { Event, PrevEvent } from "./event";
+import { Hitch } from "./hitch";
+import { hitchConsumerRegistry } from "./hitch/hitch-consumer-registry";
+import { hitchService } from "./hitch/hitch-service";
+import { Event } from "./event";
 import { eventConsumerRegistry } from "./event/event-consumer-registry";
 import { eventService } from "./event/event-service";
 import { memoRegistry } from "./memo/memo-registry";
@@ -54,7 +57,7 @@ export abstract class Model {
      * Initialize all reactive registrations for this model.
      *
      * This runs from `ModelResolver` inside a blink. It warms memo getters,
-     * executes effects once, and binds decor, event, and frame consumers for
+     * executes effects once, and binds decor, event, frame, and hitch consumers for
      * the first time.
      *
      * @returns Nothing.
@@ -83,39 +86,24 @@ export abstract class Model {
         const frameConsumerTags = frameKeys.map(key => tagRegistry.query(this, key));
         eventConsumerTags.forEach(tag => eventService.bind(tag));
         frameConsumerTags.forEach(tag => frameService.bind(tag));
+        for (const key of hitchConsumerRegistry.query(this).keys()) {
+            hitchService.bind(tagRegistry.query(this, key));
+        }
     }
 
-    /**
-     * Emit a frame through the anime frame queue.
-     *
-     * @param frame - Frame instance to queue for bound consumers.
-     * @returns The frame emission result.
-     */
+    /** Emit a hitch inline, or use the scheduling boundary for frames and events. */
+    protected emit(hitch: Hitch): void;
     protected emit(frame: Frame): unknown;
-    /**
-     * Emit an event through the story queue.
-     *
-     * `PrevEvent` is emitted synchronously. Other events are deferred until the
-     * current story resolves.
-     *
-     * @param event - Event instance to deliver.
-     * @returns The event emission result.
-     */
     protected emit(event: Event): void;
-    /**
-     * Route the payload by runtime type.
-     *
-     * Frames go through `frameService`. Previous-value events emit
-     * synchronously, while normal events are queued through `eventResolver`.
-     *
-     * @param target - Frame or event payload to emit.
-     * @returns The chosen service result.
-     */
+    protected emit(target: Hitch | Frame | Event) {
+        if (target instanceof Hitch) return hitchService.emit(this, target);
+        return this.emitMessage(target);
+    }
+
     @useAnime()
     @useStory()
-    protected emit(target: Frame | Event) {
+    private emitMessage(target: Frame | Event) {
         if (target instanceof Frame) return frameService.emit(this, target);
-        if (target instanceof PrevEvent) return eventService.emit(this, target);
         return eventResolver.register(this, target);
     }
 

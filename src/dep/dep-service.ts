@@ -1,3 +1,4 @@
+import { hitchConsumerResolver } from "../hitch/hitch-consumer-resolver";
 import { decorConsumerResolver } from "../decor/decor-consumer-resolver";
 import { effectResolver } from "../effect/effect-resolver";
 import { eventConsumerResolver } from "../event/event-consumer-resolver";
@@ -30,6 +31,7 @@ class DepService {
         eventConsumerResolver.register(tag);
         eventProducerResolver.register(tag, prev);
         frameConsumerResolver.register(tag);
+        hitchConsumerResolver.register(tag);
         frameProducerResolver.register(tag, prev);
     }
 }

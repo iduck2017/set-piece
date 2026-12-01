@@ -1,6 +1,6 @@
 # set-piece
 
-`set-piece` 是一个以 `Model` 为中心的 TypeScript 状态建模框架。它把普通对象组织成可追踪的模型树，并提供依赖收集、派生值、effect、decor、event、frame、父子关系、route 和 ref 等能力。
+`set-piece` 是一个以 `Model` 为中心的 TypeScript 状态建模框架。它把普通对象组织成可追踪的模型树，并提供依赖收集、派生值、effect、decor、event、frame、hitch、父子关系、route 和 ref 等能力。
 
 核心流程可以理解为：
 
@@ -32,7 +32,7 @@ import {
   Decor,
   Event,
   DiffEvent,
-  PrevEvent,
+  Hitch,
   Frame,
   DiffFrame,
   useModel,
@@ -52,13 +52,26 @@ import {
   useDecorProducer,
   useEventConsumer,
   useEventProducer,
+  useHitchConsumer,
   useFrameConsumer,
   useFrameProducer,
   storeService,
 } from 'set-piece';
 ```
 
-`Event`、`Frame`、`Decor` 以及 `DiffEvent`、`PrevEvent`、`DiffFrame` 都是抽象基类。业务代码需要先继承出带业务语义的类型，再把这个业务类型用于 `emit`、producer 或 consumer。
+`Event`、`Hitch`、`Frame`、`Decor` 以及 `DiffEvent`、`DiffFrame` 都是抽象基类。使用时先派生具体的业务类型。
+
+### 触发与订阅
+
+在 `Model` 的方法里，用 `this.emit(实例)` 手动触发挂钩、事件或帧。
+
+| 类型 | 手动触发后的派发时机 | 订阅方式 | 字段变化时自动触发 |
+|---|---|---|---|
+| `Hitch` | 立即调用当前绑定的处理方法，即使处于 Story 或 Anime 中 | `@useHitchConsumer` | 仅手动触发 |
+| `Event` | 最外层 Story 的同步方法返回后，按发送顺序派发 | `@useEventConsumer` | 响应式字段配合 `@useEventProducer` 产生 `DiffEvent` |
+| `Frame` | 最外层 Anime 完成后按步骤派发，同一步的处理方法可以并发执行 | `@useFrameConsumer` | 响应式字段配合 `@useFrameProducer` 产生 `DiffFrame` |
+
+单独调用 `this.emit(event)` 时，框架会为这次调用建立 Story，监听器会在下一行业务代码执行前收到事件。用 `@useStory()` 包住整个业务方法，就能把其中显式发送的事件统一延后到方法末尾。
 
 ### 开发目录与命令
 
@@ -103,6 +116,7 @@ refResolver.resolve()
 decorConsumerResolver.resolve()
 eventConsumerResolver.resolve()
 frameConsumerResolver.resolve()
+hitchConsumerResolver.resolve()
 ```
 
 多数情况下不需要手动使用 blink。`@useDep()` 写入、model 构造和 consumer 绑定等内部流程会自动进入 blink；需要显式建立同步收敛边界时，可以使用 `@useBlink()`。
@@ -123,6 +137,7 @@ frameConsumerResolver.resolve()
 - `RefResolver`：消费 reroute 登记的队列，保留引用，不执行自动脱钩。
 - `DecorConsumerResolver`：重新绑定 decor consumer。
 - `EventConsumerResolver`：重新绑定 event consumer。
+- `HitchConsumerResolver`：重新绑定 hitch consumer。
 - `FrameConsumerResolver`：重新绑定 frame consumer。
 
 ## Action
@@ -184,10 +199,11 @@ new TodoModel()
 - 绑定 decor consumer
 - 绑定 event consumer
 - 绑定 frame consumer
+- 绑定 hitch consumer
 
 ### 实现方式
 
-`@useModel()` 先为原始类添加实例注册逻辑，再用 `BlinkManager.delegate()` 包装构造和注册的完整过程；该方法内部通过 `ActionManager.delegate()` 将 action 包在 blink 外面。需要持久化时，在它上方添加 `@useStore(code)`；装饰器自下而上执行，因此 `StoreRegistry` 登记的是包装后的构造函数，与实例的构造函数一致。继承链上的注册都发生在同一个构造 blink 内，由 `ModelResolver` 按实例去重；blink 收尾时调用 `_internal.init()`，统一预热 memo、执行初始 effect 并建立 decor、event、frame 的运行时绑定。
+`@useModel()` 先为原始类添加实例注册逻辑，再用 `BlinkManager.delegate()` 包装构造和注册的完整过程；该方法内部通过 `ActionManager.delegate()` 将 action 包在 blink 外面。需要持久化时，在它上方添加 `@useStore(code)`；装饰器自下而上执行，因此 `StoreRegistry` 登记的是包装后的构造函数，与实例的构造函数一致。继承链上的注册都发生在同一个构造 blink 内，由 `ModelResolver` 按实例去重；blink 收尾时调用 `_internal.init()`，统一预热 memo、执行初始 effect 并建立 decor、event、frame、hitch 的运行时绑定。
 
 例如 A、B 都使用 `@useModel()`，且 B 继承 A，`new B()` 会将同一个实例登记两次，但 `Set<Model>` 只保留一份。A、B 的字段初始化和构造函数全部完成后，才初始化这个 B 实例；若外层还有未结束的 blink，则继续等待外层收尾。这个去重仅针对待处理队列，不是实例终身只允许初始化一次的保护。
 
@@ -731,31 +747,46 @@ consumer loader 在初始化和依赖变化时运行，正反两个 manager 保�
 
 ## Story
 
-`story` 是普通 event 的延后派发边界。普通 `Event` 会先进入队列，在最外层 story 的 handler 完成后统一派发；`PrevEvent` 表示必须立即处理的前置事件，会跳过队列同步派发。
+`@useStory()` 让显式发送的 Event 在最外层 Story 的同步方法返回后按登记顺序派发。嵌套 Story 共享事件队列。
 
 ```ts
 class PingEvent extends Event<{ records: string[] }> {}
-class BeforePingEvent extends PrevEvent<{ records: string[] }> {}
 
 @useStory()
 public ping(records: string[]) {
   this.emit(new PingEvent({ records }));
-  this.emit(new BeforePingEvent({ records }));
   records.push('after emit');
 }
 ```
 
-### 实现方式
+`Model.emit()` 调用 `EventResolver.register()` 登记显式 Event。最外层 `EventResolver.launch()` 在方法返回后按登记顺序交给 `EventService` 派发。
 
-`useStory` 用 `EventResolver.launch()` 包装方法，嵌套 story 共享外层 `_pending` 和 event 队列。`Model.emit()` 遇到普通 Event 时调用 `EventResolver.register()`，最外层 handler 返回后按登记顺序交给 `EventService`；遇到 `PrevEvent` 时则直接调用 `EventService.emit()`。
+## Hitch
 
-### 模块职责
+`Hitch` 表示业务流程中显式触发的挂钩。`this.emit(hitch)` 在当前调用栈里调用已绑定的处理方法，在 Story 和 Anime 内也是如此。
 
-- `useStory`：为方法建立可嵌套的 event 延后派发边界。
-- `EventResolver`：暂存普通 event，并在最外层 story 结束时按顺序派发。
-- `PrevEvent`：表示跳过 story 队列、需要立即处理的前置 event。
-- `EventService`：执行 story 最终派发或 PrevEvent 的即时派发。
-- `Model.emit`：根据 Event 类型选择进入队列或立即派发。
+```ts
+class BeforeAttack extends Hitch<{ damage: number }> {}
+
+@useModel()
+class Fighter extends Model {
+  private _lastDamage = 0;
+
+  @useHitchConsumer((self: Fighter) => [self, BeforeAttack])
+  private recordDamage(hitch: BeforeAttack) {
+    this._lastDamage = hitch.detail.damage;
+  }
+
+  public attack(damage: number) {
+    this.emit(new BeforeAttack({ damage }));
+    // Apply damage here.
+  }
+}
+```
+
+Hitch 和 Event 的订阅流程一一对应。两者都由 ConsumerRegistry 登记订阅方法并收集依赖，ConsumerManager 和 ProducerManager 分别记录正向和反向绑定。当选择目标所依赖的字段变化时，Blink 调用各自的 ConsumerResolver，通过 Service 解除旧绑定，再绑定新的目标模型或模型数组。
+
+显式调用 `emit(hitch)` 时直接进入 `hitchService.emit`。显式调用 `emit(event)` 时由 Story 排队，再进入 `eventService.emit`。
 
 ## Frame
 

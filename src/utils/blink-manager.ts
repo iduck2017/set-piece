@@ -1,3 +1,4 @@
+import { hitchConsumerResolver } from "../hitch/hitch-consumer-resolver";
 import { decorConsumerResolver } from "../decor/decor-consumer-resolver";
 import { eventConsumerResolver } from "../event/event-consumer-resolver";
 import { frameConsumerResolver } from "../frame/frame-consumer-resolver";
@@ -52,7 +53,8 @@ export class BlinkManager {
             refResolver.check() ||
             decorConsumerResolver.check() ||
             eventConsumerResolver.check() ||
-            frameConsumerResolver.check()
+            frameConsumerResolver.check() ||
+            hitchConsumerResolver.check()
         return dirty;
     }
 
@@ -110,6 +112,7 @@ export class BlinkManager {
         decorConsumerResolver.resolve();
         eventConsumerResolver.resolve();
         frameConsumerResolver.resolve();
+        hitchConsumerResolver.resolve();
     }
 }
 

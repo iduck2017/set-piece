@@ -17,8 +17,7 @@ class EventResolver {
     /**
      * Queue a normal event emitted during the current story.
      *
-     * `Model.emit(event)` calls this for non-`PrevEvent` events instead of
-     * emitting immediately.
+     * `Model.emit(event)` registers explicit events here for story delivery.
      *
      * @param model - Producer model that emitted the event.
      * @param event - Event instance to emit when the story resolves.

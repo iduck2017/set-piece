@@ -3,7 +3,8 @@ export { Model } from './model';
 
 /** Domain payloads */
 export { Decor } from './decor';
-export { Event, DiffEvent, PrevEvent } from './event';
+export { Event, DiffEvent } from './event';
+export { Hitch } from './hitch';
 export { Frame, DiffFrame } from './frame';
 
 /** Model and persistence hooks */
@@ -35,13 +36,12 @@ export { useDecorProducer } from './hooks/use-decor-producer';
 export { useEventConsumer } from './hooks/use-event-consumer';
 export { useEventProducer } from './hooks/use-event-producer';
 
+/** Hitch hooks */
+export { useHitchConsumer } from './hooks/use-hitch-consumer';
+
 /** Frame hooks */
 export { useFrameConsumer } from './hooks/use-frame-consumer';
 export { useFrameProducer } from './hooks/use-frame-producer';
-
-/** Utility hooks */
-export { useLog } from './hooks/use-log';
-export { useCheck as useValidator } from './hooks/use-check';
 
 /** Registries */
 export { depRegistry } from './dep/dep-registry';
@@ -51,6 +51,7 @@ export { memoRegistry } from './memo/memo-registry';
 export { routeRegistry } from './route/route-registry';
 export { decorConsumerRegistry } from './decor/decor-consumer-registry';
 export { decorProducerRegistry } from './decor/decor-producer-registry';
+export { hitchConsumerRegistry } from './hitch/hitch-consumer-registry';
 export { eventConsumerRegistry } from './event/event-consumer-registry';
 export { frameConsumerRegistry } from './frame/frame-consumer-registry';
 
@@ -64,9 +65,6 @@ export { frameResolver } from './frame/frame-resolver';
 export { storeService } from './store/store-service';
 export { frameService } from './frame/frame-service';
 export { finalizationRegistry } from './utils/finalization-registry';
-
-/** Utilities */
-export { HookRegistry } from './utils/hook-registry';
 
 /** Shared types */
 export type {

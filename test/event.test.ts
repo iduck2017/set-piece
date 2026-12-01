@@ -1,4 +1,4 @@
-import { DiffEvent, Event, PrevEvent } from "../src/event";
+import { DiffEvent, Event } from "../src/event";
 import { useDep } from "../src/hooks/use-dep";
 import { Model } from "../src/model";
 import { useModel } from "../src/hooks/use-model";
@@ -8,7 +8,6 @@ import { useEventProducer } from "../src/hooks/use-event-producer";
 import { useStory } from "../src/hooks/use-story";
 
 class PingEvent extends Event<{ records?: string[] }> {}
-class BeforePingEvent extends PrevEvent<{ records?: string[] }> {}
 class CountChangedEvent extends DiffEvent<number> {}
 
 @useStore('event-pinger')
@@ -21,12 +20,6 @@ class PingerModel extends Model {
     @useStory()
     public pingInStory(records: string[]) {
         this.emit(new PingEvent({ records }));
-        records.push('after');
-    }
-
-    @useStory()
-    public beforePingInStory(records: string[]) {
-        this.emit(new BeforePingEvent({ records }));
         records.push('after');
     }
 }
@@ -45,11 +38,6 @@ class ListenerModel extends Model {
     @useEventConsumer((self: ListenerModel) => [self.pinger, PingEvent])
     private handlePing(event: PingEvent) {
         this._pingCount += 1;
-        event.detail.records?.push('handled');
-    }
-
-    @useEventConsumer((self: ListenerModel) => [self.pinger, BeforePingEvent])
-    private handleBeforePing(event: BeforePingEvent) {
         event.detail.records?.push('handled');
     }
 }
@@ -115,7 +103,7 @@ describe('event', () => {
         ]);
     });
 
-    it('defers normal events but emits prev events immediately in story', () => {
+    it('defers events until the story returns', () => {
         const pinger = new PingerModel();
         const listener = new ListenerModel();
         listener.pinger = pinger;
@@ -123,9 +111,5 @@ describe('event', () => {
         const records: string[] = [];
         pinger.pingInStory(records);
         expect(records).toEqual(['after', 'handled']);
-
-        const prevRecords: string[] = [];
-        pinger.beforePingInStory(prevRecords);
-        expect(prevRecords).toEqual(['handled', 'after']);
     });
 });
