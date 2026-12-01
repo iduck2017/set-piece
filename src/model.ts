@@ -1,8 +1,13 @@
 ﻿import { childRegistry } from "./child/child-registry";
+import { depCollector } from "./dep/dep-collector";
+import { depService } from "./dep/dep-service";
 import { decorConsumerRegistry } from "./decor/decor-consumer-registry";
 import { decorService } from "./decor/decor-service";
 import { effectRegistry } from "./effect/effect-registry";
-import { Event, PrevEvent } from "./event";
+import { Hitch } from "./hitch";
+import { hitchConsumerRegistry } from "./hitch/hitch-consumer-registry";
+import { hitchService } from "./hitch/hitch-service";
+import { Event } from "./event";
 import { eventConsumerRegistry } from "./event/event-consumer-registry";
 import { eventService } from "./event/event-service";
 import { memoRegistry } from "./memo/memo-registry";
@@ -16,9 +21,13 @@ import { Frame } from "./frame";
 import { frameService } from "./frame/frame-service";
 import { frameConsumerRegistry } from "./frame/frame-consumer-registry";
 import { useAnime } from "./hooks/use-anime";
-import { gcService } from "./utils/gc-service";
-import { refConsumerRegistry } from "./ref/ref-consumer-registry";
-import { refRegistry } from "./ref/ref-registry";
+import { useBlink } from "./hooks/use-blink";
+import { finalizationRegistry } from "./utils/finalization-registry";
+import { refResolver } from "./ref/ref-resolver";
+import { useDep } from "./hooks/use-dep";
+import { useMemo } from "./hooks/use-memo";
+import { useAction } from "./hooks/use-action";
+import { storeService } from "./store/store-service";
 
 /**
  * Base class for reactive domain objects managed by set-piece.
@@ -31,17 +40,29 @@ export abstract class Model {
 
     public get name() { return this.constructor.name; }
 
+    constructor() {
+        finalizationRegistry.register(this, `${this.constructor.name}#${this._uuid}`);
+    }
+
+    /** Copy persisted fields and children, preserving UUIDs and state values. */
+    public copy(): this | undefined {
+        const config = storeService.save(this);
+        const model = storeService.load(config);
+        if (!model) return;
+        if (!(model instanceof this.constructor)) return;
+        return model as this;
+    }
+
     /**
      * Initialize all reactive registrations for this model.
      *
      * This runs from `ModelResolver` inside a blink. It warms memo getters,
-     * executes effects once, and binds decor, event, and frame consumers for
+     * executes effects once, and binds decor, event, frame, and hitch consumers for
      * the first time.
      *
      * @returns Nothing.
      */
-    private init() {
-        gcService.register(this, `${this.constructor.name}#${this._uuid}`);
+    private _init() {
         /** Warm memo getters so their dependencies are collected immediately. */
         const memoKeys = memoRegistry.query(this);
         memoKeys.forEach(key => Reflect.get(this, key))
@@ -65,81 +86,44 @@ export abstract class Model {
         const frameConsumerTags = frameKeys.map(key => tagRegistry.query(this, key));
         eventConsumerTags.forEach(tag => eventService.bind(tag));
         frameConsumerTags.forEach(tag => frameService.bind(tag));
+        for (const key of hitchConsumerRegistry.query(this).keys()) {
+            hitchService.bind(tagRegistry.query(this, key));
+        }
     }
 
-    /**
-     * Emit a frame through the anime frame queue.
-     *
-     * @param frame - Frame instance to queue for bound consumers.
-     * @returns The frame emission result.
-     */
+    /** Emit a hitch inline, or use the scheduling boundary for frames and events. */
+    protected emit(hitch: Hitch): void;
     protected emit(frame: Frame): unknown;
-    /**
-     * Emit an event through the story queue.
-     *
-     * `PrevEvent` is emitted synchronously. Other events are deferred until the
-     * current story resolves.
-     *
-     * @param event - Event instance to deliver.
-     * @returns The event emission result.
-     */
     protected emit(event: Event): void;
-    /**
-     * Route the payload by runtime type.
-     *
-     * Frames go through `frameService`. Previous-value events emit
-     * synchronously, while normal events are queued through `eventResolver`.
-     *
-     * @param target - Frame or event payload to emit.
-     * @returns The chosen service result.
-     */
+    protected emit(target: Hitch | Frame | Event) {
+        if (target instanceof Hitch) return hitchService.emit(this, target);
+        return this.emitMessage(target);
+    }
+
     @useAnime()
     @useStory()
-    protected emit(target: Frame | Event) {
+    private emitMessage(target: Frame | Event) {
         if (target instanceof Frame) return frameService.emit(this, target);
-        if (target instanceof PrevEvent) return eventService.emit(this, target);
         return eventResolver.register(this, target);
-    }
-
-    /**
-     * Remove this model from ref holders and clear refs held by this model.
-     *
-     * This is an internal cleanup helper used before a model leaves the object
-     * graph.
-     *
-     * @returns Nothing.
-     */
-    protected unlink() {
-        /** First remove external ref holders that point at this model. */
-        const refConsumers = refConsumerRegistry.query(this);
-        refConsumers.forEach(tag => {
-            const holder: any = tag.target;
-            const value = Reflect.get(holder, tag.key);
-            if (value === this) Reflect.set(holder, tag.key, undefined);
-            if (value instanceof Array) {
-                let index = value.indexOf(this);
-                while (index >= 0) {
-                    value.splice(index, 1);
-                    index = value.indexOf(this);
-                }
-            }
-        });
-        /** Then clear refs owned by this model so it stops holding others. */
-        refRegistry.query(this).forEach(key => {
-            Reflect.set(this, key, undefined);
-        });
     }
 
     public get _internal() {
         return {
-            init: this.init.bind(this),
+            init: this._init.bind(this),
             mount: this.mount.bind(this),
             unmount: this.unmount.bind(this),
-            reroute: this.reroute.bind(this),
-            unlink: this.unlink.bind(this)
+            reroute: this.reroute.bind(this)
         }
     }
 
+    /** Return ancestors from the parent to the root, excluding this model. */
+    @useMemo()
+    public get ascendants(): Model[] {
+        const parent = this.parent;
+        return parent ? [parent, ...parent.ascendants] : [];
+    }
+
+    @useMemo()
     public get descendants(): Model[] {
         const descendants: Model[] = [];
         this.children.forEach(child => {
@@ -149,6 +133,7 @@ export abstract class Model {
         return descendants;
     }
 
+    @useMemo()
     public get children(): Model[] {
         const children: Model[] = [];
         const iterators = childRegistry.query(this);
@@ -158,10 +143,14 @@ export abstract class Model {
         return children;
     }
 
+    @useDep()
     private _parent?: Model;
+    @useMemo()
     public get parent() { return this._parent; }
 
+    @useDep()
     private _root: Model = this;
+    @useMemo()
     public get root() { return this._root; }
 
     /**
@@ -172,6 +161,7 @@ export abstract class Model {
      * @param parent - Parent model that now owns this child.
      * @returns Nothing.
      */
+    @useAction()
     private mount(parent: Model) {
         if (this._parent) return;
         this._parent = parent;
@@ -185,6 +175,7 @@ export abstract class Model {
      *
      * @returns Nothing.
      */
+    @useAction()
     private unmount() {
         if (!this._parent) return
         this._parent = undefined;
@@ -214,6 +205,7 @@ export abstract class Model {
         let root: Model = this;
         while (root.parent) root = root.parent;
         this._root = root;
+        refResolver.register(this);
         /** Propagate route changes through the mounted subtree. */
         this.children.forEach((child: Model) => child.reroute());
     }

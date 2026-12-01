@@ -18,6 +18,6 @@ export abstract class Frame<T = any> {
 }
 
 /**
- * Base frame for property-change payloads produced from dependency writes.
+ * Property change with the batch's first previous value and emitted next value.
  */
-export abstract class DiffFrame<T = any> extends Frame<{ next: T }> {}
+export abstract class DiffFrame<T = any> extends Frame<{ prev: T; next: T }> {}

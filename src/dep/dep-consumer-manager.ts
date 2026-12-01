@@ -1,5 +1,5 @@
 ﻿import { depCollector } from "./dep-collector";
-import { depManager } from "./dep-manager";
+import { DepManager, depManager } from "./dep-manager";
 import { Tag } from "../tag/tag-registry";
 
 /**
@@ -7,6 +7,14 @@ import { Tag } from "../tag/tag-registry";
  */
 export class DepConsumerManager {
     private _links: WeakMap<Tag, Tag[]> = new WeakMap();
+
+    constructor(private readonly _reverse = depManager) {}
+
+    /** Drop the edges collected by this consumer before refreshing its binding. */
+    public unbind(tag: Tag) {
+        for (const dep of this._reverse.query(tag)) this.remove(dep, tag);
+        this._reverse.remove(tag);
+    }
 
     /**
      * Find all consumers affected by one or more changed dependency tags.
@@ -77,12 +85,14 @@ export class DepConsumerManager {
         if (index >= 0) depTags.splice(index, 1);
         depTags.forEach(depTag => {
             this.add(depTag, depConsumerTag);
-            depManager.add(depConsumerTag, depTag);
+            this._reverse.add(depConsumerTag, depTag);
         })
         depCollector.clear(depConsumerTag);
     }
 }
 
+/* A method can select different sources for its hitch and event decorators. */
+export const hitchManager = new DepConsumerManager(new DepManager());
 export const eventManager = new DepConsumerManager();
 export const memoManager = new DepConsumerManager();
 export const effectManager = new DepConsumerManager();

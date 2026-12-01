@@ -1,16 +1,17 @@
-import { DiffEvent, Event, PrevEvent } from ".";
-import { useDep } from "../hooks/use-dep";
-import { Model } from "../model";
-import { useModel } from "../hooks/use-model";
-import { useEventConsumer } from "../hooks/use-event-consumer";
-import { useEventProducer } from "../hooks/use-event-producer";
-import { useStory } from "../hooks/use-story";
+import { DiffEvent, Event } from "../src/event";
+import { useDep } from "../src/hooks/use-dep";
+import { Model } from "../src/model";
+import { useModel } from "../src/hooks/use-model";
+import { useStore } from "../src/hooks/use-store";
+import { useEventConsumer } from "../src/hooks/use-event-consumer";
+import { useEventProducer } from "../src/hooks/use-event-producer";
+import { useStory } from "../src/hooks/use-story";
 
 class PingEvent extends Event<{ records?: string[] }> {}
-class BeforePingEvent extends PrevEvent<{ records?: string[] }> {}
 class CountChangedEvent extends DiffEvent<number> {}
 
-@useModel('event-pinger')
+@useStore('event-pinger')
+@useModel()
 class PingerModel extends Model {
     public ping() {
         this.emit(new PingEvent({}));
@@ -21,15 +22,10 @@ class PingerModel extends Model {
         this.emit(new PingEvent({ records }));
         records.push('after');
     }
-
-    @useStory()
-    public beforePingInStory(records: string[]) {
-        this.emit(new BeforePingEvent({ records }));
-        records.push('after');
-    }
 }
 
-@useModel('event-listener')
+@useStore('event-listener')
+@useModel()
 class ListenerModel extends Model {
     @useDep()
     private _pinger?: PingerModel;
@@ -44,14 +40,10 @@ class ListenerModel extends Model {
         this._pingCount += 1;
         event.detail.records?.push('handled');
     }
-
-    @useEventConsumer((self: ListenerModel) => [self.pinger, BeforePingEvent])
-    private handleBeforePing(event: BeforePingEvent) {
-        event.detail.records?.push('handled');
-    }
 }
 
-@useModel('event-counter')
+@useStore('event-counter')
+@useModel()
 class CounterModel extends Model {
     @useEventProducer(() => CountChangedEvent)
     @useDep()
@@ -60,7 +52,8 @@ class CounterModel extends Model {
     public set count(value: number) { this._count = value; }
 }
 
-@useModel('event-counter-listener')
+@useStore('event-counter-listener')
+@useModel()
 class CounterListenerModel extends Model {
     @useDep()
     private _counter?: CounterModel;
@@ -69,10 +62,12 @@ class CounterListenerModel extends Model {
 
     private _values: number[] = [];
     public get values() { return this._values; }
+    public readonly changes: CountChangedEvent['detail'][] = [];
 
     @useEventConsumer((self: CounterListenerModel) => [self.counter, CountChangedEvent])
     private handleCountChanged(event: CountChangedEvent) {
         this._values.push(event.detail.next);
+        this.changes.push(event.detail);
     }
 }
 
@@ -102,9 +97,13 @@ describe('event', () => {
         counter.count = 2;
 
         expect(listener.values).toEqual([1, 2]);
+        expect(listener.changes).toEqual([
+            { prev: 0, next: 1 },
+            { prev: 1, next: 2 },
+        ]);
     });
 
-    it('defers normal events but emits prev events immediately in story', () => {
+    it('defers events until the story returns', () => {
         const pinger = new PingerModel();
         const listener = new ListenerModel();
         listener.pinger = pinger;
@@ -112,9 +111,5 @@ describe('event', () => {
         const records: string[] = [];
         pinger.pingInStory(records);
         expect(records).toEqual(['after', 'handled']);
-
-        const prevRecords: string[] = [];
-        pinger.beforePingInStory(prevRecords);
-        expect(prevRecords).toEqual(['handled', 'after']);
     });
 });

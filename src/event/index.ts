@@ -16,28 +16,6 @@ export abstract class Event<P = any> {
 }
 
 /**
- * Base event for property-change payloads produced from dependency writes.
+ * Property change with the batch's first previous value and emitted next value.
  */
-export abstract class DiffEvent<T = any> extends Event<{ next: T }> {}
-
-/**
- * Base event for previous-value flows that dispatch immediately.
- */
-export abstract class PrevEvent<P> extends Event<P> {
-    protected readonly _brand = Symbol('prev-event');
-
-    private _aborted: boolean = false;
-    public get aborted() { return this._aborted; }
-
-    /**
-     * Mark the previous-value event as aborted by a consumer.
-     *
-     * Consumers can call this to communicate that a previous-value flow should
-     * stop.
-     *
-     * @returns Nothing.
-     */
-    public abort() {
-        this._aborted = true;
-    }
-}
+export abstract class DiffEvent<T = any> extends Event<{ prev: T; next: T }> {}

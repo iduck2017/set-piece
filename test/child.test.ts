@@ -1,6 +1,9 @@
-import { Model } from "../model";
-import { useChild } from "../hooks/use-child";
-import { childRegistry } from "./child-registry";
+import { Model } from "../src/model";
+import { useChild } from "../src/hooks/use-child";
+import { childRegistry } from "../src/child/child-registry";
+import { useMemo } from "../src/hooks/use-memo";
+import { useModel } from "../src/hooks/use-model";
+import { useStore } from "../src/hooks/use-store";
 
 class AppleModel extends Model {}
 class PineappleModel extends Model {}
@@ -31,6 +34,25 @@ class BoxModel extends Model {
         }
         this._apples[index] = apple;
     }
+}
+
+@useStore('reactive-link-child')
+@useModel()
+class ReactiveLinkChildModel extends Model {
+    @useMemo()
+    public get parentMemo() { return this.parent; }
+
+    @useMemo()
+    public get rootMemo() { return this.root; }
+}
+
+@useStore('reactive-link-parent')
+@useModel()
+class ReactiveLinkParentModel extends Model {
+    @useChild()
+    private _child?: ReactiveLinkChildModel;
+    public get child() { return this._child; }
+    public set child(value: ReactiveLinkChildModel | undefined) { this._child = value; }
 }
 
 
@@ -87,5 +109,21 @@ describe('child', () => {
         box.delApple(greenApple);
         expect(greenApple.parent).toBeUndefined();
         expect(box.apples.length).toBe(0);
+    })
+
+    it('refreshes parent and root memos', () => {
+        const parent = new ReactiveLinkParentModel();
+        const child = new ReactiveLinkChildModel();
+
+        expect(child.parentMemo).toBeUndefined();
+        expect(child.rootMemo).toBe(child);
+
+        parent.child = child;
+        expect(child.parentMemo).toBe(parent);
+        expect(child.rootMemo).toBe(parent);
+
+        parent.child = undefined;
+        expect(child.parentMemo).toBeUndefined();
+        expect(child.rootMemo).toBe(child);
     })
 });

@@ -1,4 +1,3 @@
-import { depManager } from "../dep/dep-manager";
 import { Model } from "../model";
 import { Tag } from "../tag/tag-registry";
 import { eventManager } from "../dep/dep-consumer-manager";
@@ -58,11 +57,7 @@ class EventConsumerResolver {
      */
     private unbind(consumerTags: Tag[]) {
         consumerTags.forEach(consumerTag => {
-            const depTags = depManager.query(consumerTag)
-            depManager.remove(consumerTag);
-            depTags.forEach((depTag: Tag) => {
-                eventManager.remove(depTag, consumerTag);
-            })
+            eventManager.unbind(consumerTag);
         })
     }
 

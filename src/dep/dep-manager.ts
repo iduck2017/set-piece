@@ -4,7 +4,7 @@ import { Tag } from "../tag/tag-registry";
 /**
  * Stores reverse consumer-to-dependency links.
  */
-class DepManager {
+export class DepManager {
     private _links: WeakMap<Tag, Tag[]> = new WeakMap();
 
     /**
