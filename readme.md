@@ -47,7 +47,7 @@ import {
   useAnime,
   useChild,
   useRoute,
-  useRef,
+  useRefer,
   useDecorConsumer,
   useDecorProducer,
   useEventConsumer,
@@ -112,7 +112,6 @@ view.handleChange  -> Tag(view, "handleChange")
 modelResolver.resolve()
 routeResolver.resolve()
 memoResolver.resolve()
-refResolver.resolve()
 decorConsumerResolver.resolve()
 eventConsumerResolver.resolve()
 frameConsumerResolver.resolve()
@@ -134,7 +133,6 @@ hitchConsumerResolver.resolve()
 - `ModelResolver`：初始化新创建的 model 或 view。
 - `RouteResolver`：刷新 model 子树的 route 和 root。
 - `MemoResolver`：失效和重算派生值。
-- `RefResolver`：消费 reroute 登记的队列，保留引用，不执行自动脱钩。
 - `DecorConsumerResolver`：重新绑定 decor consumer。
 - `EventConsumerResolver`：重新绑定 event consumer。
 - `HitchConsumerResolver`：重新绑定 hitch consumer。
@@ -142,11 +140,11 @@ hitchConsumerResolver.resolve()
 
 ## Action
 
-`action` 用于合并同一批业务变化，依次执行 effect、decor 重算和变化通知。顺序是：
+`action` 用于合并同一批业务变化。每轮先重算 decor，再执行 effect，最后生成 event 和 frame。
 
 ```text
-effectResolver.resolve()
 decorProducerResolver.resolve()
+effectResolver.resolve()
 eventProducerResolver.resolve()
 frameProducerResolver.resolve()
 ```
@@ -155,16 +153,14 @@ frameProducerResolver.resolve()
 
 ### 实现方式
 
-`useAction` 用 `ActionManager.launch()` 包装方法。manager 使用 `_pending` 合并嵌套 action，内层调用只执行 handler，最外层 handler 完成后通过 `precheck()` 检查是否有待处理任务，再依次处理 effect、decor producer、event producer 和 frame producer。`resolve()` 自身也包裹 `@useAction()`，因此一轮刷新期间新产生的 action 会复用当前边界；本轮结束后，若仍有任务，再进入下一轮，空队列时停止。`BlinkManager.launch()` 本身也接入 action，因此没有显式装饰器的单次字段写入仍会形成完整的 action 边界。
+`useAction` 用 `ActionManager.launch()` 包装方法。最外层 handler 返回后，`resolve()` 用 `while (precheck())` 刷新待办。`_pending` 在 handler 执行和整个刷新循环中都保持为 `true`，所有轮次和嵌套调用共用同一个 action 作用域。模型构造收尾也走同一个刷新循环。`BlinkManager.launch()` 接入 action，因此单次响应式写入同样有 action 边界。
 
-decor 重算在 action 阶段完成，结果变化会同步触发 blink 更新相关 memo 和绑定；若又登记了 effect，则由后续 action 轮次处理。
-
-每轮先执行 effect，再重算 decor，所以 effect 可能先读到旧的 decor 缓存，随后因 decor 结果变化再次执行。Action 合并的是任务登记，不保证每个 effect 或变化通知在整个业务操作中只执行一次。
+decor 结果变化时会同步触发 blink 更新相关 memo 和绑定，受影响的 effect 可以在本轮执行。effect 写入后登记的 event 和 frame 可以在本轮生成，新增的 decor 重算和 effect 留到下一轮。
 
 ### 模块职责
 
 - `useAction`：把一次或多次状态修改包裹成统一的副作用边界。
-- `ActionManager`：在 action 结束后依次处理 effect、decor producer、event producer 和 frame producer。
+- `ActionManager` 在 action 结束后依次处理 decor producer、effect、event producer 和 frame producer。
 - `EffectResolver`：重新执行依赖发生变化的 effect。
 - `DecorProducerResolver`：重新计算 decor producer 的最终结果。
 - `EventProducerResolver`：把字段变化转换成 diff event。
@@ -297,7 +293,7 @@ class MonsterModel extends Model {
 | --- | --- | --- |
 | `@useState()` | 字段原值 | 通过 setter 赋值 |
 | `@useChild()` | 子模型配置或配置数组 | 递归创建模型并通过 setter 挂载 |
-| `@useRef()` | UUID 或 UUID 数组 | 整棵树创建完成后查找实例并绑定 |
+| `@useRefer()` | UUID 或 UUID 数组 | 整棵树创建完成后查找实例并绑定 |
 
 三种 registry 都支持继承字段。保存的 key 是装饰器所在的字段名，例如
 `_title`，而不是公开 getter 的名字 `title`。普通字段、仅使用 `useDep`
@@ -320,7 +316,7 @@ class BoardModel extends Model {
   private _items: ItemModel[] = [];
   public get items() { return this._items; }
 
-  @useRef()
+  @useRefer()
   private _selected?: ItemModel;
   public get selected() { return this._selected; }
 
@@ -376,7 +372,7 @@ if (restored instanceof BoardModel) {
 
 两个阶段完成后，在 blink 收尾时统一进行初始化和依赖刷新，再处理外层 action 队列。每次 `load()` 使用独立的 Map，不会绑定到上一次加载的实例。若调用方已有未结束的 blink 或 action，则复用对应的外层边界。
 
-存档保存业务字段和引用 UUID，不保存 memo 缓存、依赖网络或 resolver 队列。恢复会重新执行初始 effect，并可能因恢复字段登记的变化再次执行。需要避免重复施加加成等业务操作时，应持久化“已应用”的状态，并在 effect 中判断是否需要修改。例如 Buff 用 `@useRef()` 保存已应用加成的 Monster，恢复后它与 `parent` 指向同一实例时直接返回。保存应在业务 action 完成后进行，引用目标必须包含在本次恢复的模型树中。
+存档保存业务字段和引用 UUID，不保存 memo 缓存、依赖网络或 resolver 队列。恢复会重新执行初始 effect，并可能因恢复字段登记的变化再次执行。需要避免重复施加加成等业务操作时，应持久化“已应用”的状态，并在 effect 中判断是否需要修改。例如 Buff 用 `@useRefer()` 保存已应用加成的 Monster，恢复后它与 `parent` 指向同一实例时直接返回。保存应在业务 action 完成后进行，引用目标必须包含在本次恢复的模型树中。
 
 ### 当前行为
 
@@ -584,7 +580,7 @@ class CardModel extends Model {
 
 ## Ref
 
-`@useRef()` 表示普通引用关系，不是拥有关系。
+`@useRefer()` 标记需要按 UUID 存档的模型引用或引用数组。
 
 ```ts
 @useStore('user')
@@ -594,31 +590,17 @@ class UserModel extends Model {}
 @useStore('task')
 @useModel()
 class TaskModel extends Model {
-  @useRef()
+  @useRefer()
   public assignee?: UserModel;
 }
 ```
 
-`useRef` 提供响应式引用和 UUID 持久化；反向引用表及相关维护逻辑暂时注释停用。引用双方可以属于不同的模型树；卸载、换父节点或 root 改变时，引用保持原值。需要解除引用时，由业务代码显式赋值为 `undefined` 或从引用数组中移除。
-
-保存时只记录目标 UUID，不递归保存引用目标。加载只解析本次创建的模型树，目标不在这棵树中时，引用恢复为 `undefined`。运行时保留跨树引用与存档恢复的查找范围是两个独立规则。
+`useRefer` 把字段登记到 `RefRegistry`。保存时记录目标 UUID，加载时在本次创建的模型树内查找目标。找不到的引用恢复为 `undefined`。需要响应式读取和写入时，可以同时使用 `@useDep()`。
 
 ```text
 useChild = ownership, updates parent/root/children
-useRef   = reference, reactive values and UUID persistence
+useRefer   = reference UUID persistence
 ```
-
-### 实现方式
-
-`useRef` 为字段安装引用 setter。数组由 `RefDelegator` 代理，保留 mutation 的 action 包装；`RefConsumerRegistry` 及字段赋值、数组 mutation 中的反向引用维护逻辑已暂时注释。`RefResolver` 接收 reroute 登记并在 blink 中清空队列，不修改引用值。
-
-### 模块职责
-
-- `useRef`：声明非所有权引用，并让引用字段同时具备依赖能力。
-- `RefRegistry`：记录每种 model 声明的 ref 字段，供存档保存 UUID 和恢复引用。
-- `RefConsumerRegistry`：反向引用表实现已暂时注释停用。
-- `RefDelegator`：代理 ref 数组 mutation，保留 action 包装，反向引用维护已暂时注释。
-- `RefResolver`：消费 reroute 队列，不执行自动脱钩。
 
 ## Decor
 
@@ -660,7 +642,7 @@ class BuffModel extends Model {
 }
 ```
 
-decor producer 的原始值或 consumer 绑定变化时会进入 `decorProducerResolver`，在 action 阶段、effect 之后重算。decor consumer 的 loader 或 handler 依赖变化时会进入 `decorConsumerResolver`，在 blink 阶段重新绑定并登记 producer 重算。已有缓存的 decor 字段在 action 收尾前可能仍返回旧结果；无缓存时，getter 仍会直接计算。
+decor producer 的原始值或 consumer 绑定变化时会进入 `decorProducerResolver`，在每轮 action 刷新的 effect 阶段之前重算。decor consumer 的 loader 或 handler 依赖变化时会进入 `decorConsumerResolver`，在 blink 阶段重新绑定并登记 producer 重算。已有缓存的 decor 字段在重算前可能仍返回旧结果。无缓存时，getter 会直接计算。
 
 ### 实现方式
 
@@ -694,7 +676,8 @@ this.emit(new PingEvent({ message: 'hello' }));
 @useStore('ping')
 @useModel()
 class PingModel extends Model {
-  @useRef()
+  @useRefer()
+  @useDep()
   public target?: PongModel;
 
   @useEventConsumer((self: PingModel) => [self.target, PingEvent])
@@ -814,7 +797,7 @@ class CounterModel extends Model {
 
 ```ts
 class CounterViewModel extends Model {
-  @useRef()
+  @useDep()
   public counter?: CounterModel;
 
   @useFrameConsumer((self: CounterViewModel) => [self.counter, CountFrame])
@@ -875,7 +858,7 @@ public play() {
 ```ts
 @useModel()
 class CounterView extends Model {
-  @useRef()
+  @useDep()
   public counter?: CounterModel;
 }
 ```

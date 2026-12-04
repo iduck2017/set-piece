@@ -4,6 +4,8 @@ import { useModel } from "../src/hooks/use-model";
 import { useStore } from "../src/hooks/use-store";
 import { useEffect } from "../src/hooks/use-effect";
 
+const CASCADE_END = 5000;
+
 @useStore('effect-demo')
 @useModel()
 class EffectModel extends Model {
@@ -21,6 +23,17 @@ class EffectModel extends Model {
     }
 }
 
+@useModel()
+class CascadingEffectModel extends Model {
+    @useDep()
+    public count = 0;
+
+    @useEffect()
+    private advance() {
+        if (this.count < CASCADE_END) this.count += 1;
+    }
+}
+
 describe('useEffect', () => {
     it('runs effect on initialization and queued construction changes, then on later writes', () => {
         const model = new EffectModel();
@@ -30,5 +43,13 @@ describe('useEffect', () => {
 
         model.count = 2;
         expect(model.records).toEqual([1, 1, 2]);
+    });
+
+    it('drains a long chain of effects during construction and on later writes', () => {
+        const model = new CascadingEffectModel();
+        expect(model.count).toBe(CASCADE_END);
+
+        model.count = 0;
+        expect(model.count).toBe(CASCADE_END);
     });
 });

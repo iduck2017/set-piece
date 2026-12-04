@@ -23,7 +23,6 @@ import { frameConsumerRegistry } from "./frame/frame-consumer-registry";
 import { useAnime } from "./hooks/use-anime";
 import { useBlink } from "./hooks/use-blink";
 import { finalizationRegistry } from "./utils/finalization-registry";
-import { refResolver } from "./ref/ref-resolver";
 import { useDep } from "./hooks/use-dep";
 import { useMemo } from "./hooks/use-memo";
 import { useAction } from "./hooks/use-action";
@@ -205,7 +204,6 @@ export abstract class Model {
         let root: Model = this;
         while (root.parent) root = root.parent;
         this._root = root;
-        refResolver.register(this);
         /** Propagate route changes through the mounted subtree. */
         this.children.forEach((child: Model) => child.reroute());
     }

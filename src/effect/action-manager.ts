@@ -2,7 +2,6 @@ import { effectResolver } from "./effect-resolver";
 import { eventProducerResolver } from "../event/event-producer-resolver";
 import { frameProducerResolver } from "../frame/frame-producer-resolver";
 import { decorProducerResolver } from "../decor/decor-producer-resolver";
-import { useAction } from "../hooks/use-action";
 import type { Model } from "../model";
 import type { Constructor } from "../types";
 
@@ -24,11 +23,13 @@ export class ActionManager {
     public launch(handler: () => unknown) {
         if (this._pending) return handler();
         this._pending = true;
-        const output = handler();
-        this._pending = false;
-        if (!this.precheck()) return output;
-        this.resolve();
-        return output;
+        try {
+            const output = handler();
+            this.resolve();
+            return output;
+        } finally {
+            this._pending = false;
+        }
     }
 
     /** Wrap construction in an action and flush after the constructor returns. */
@@ -42,10 +43,12 @@ export class ActionManager {
                         return;
                     }
                     that._pending = true;
-                    super(...params);
-                    that._pending = false;
-                    if (!that.precheck()) return;
-                    that.resolve();
+                    try {
+                        super(...params);
+                        that.resolve();
+                    } finally {
+                        that._pending = false;
+                    }
                 }
             }
         }[ModelCtor.name] as Constructor<T>;
@@ -53,8 +56,8 @@ export class ActionManager {
 
     /** Report whether another action resolve round has pending work. */
     protected precheck() {
-        return effectResolver.check() ||
-            decorProducerResolver.check() ||
+        return decorProducerResolver.check() ||
+            effectResolver.check() ||
             eventProducerResolver.check() ||
             frameProducerResolver.check();
     }
@@ -62,17 +65,18 @@ export class ActionManager {
     /**
      * Flush work that should happen after user state mutation settles.
      *
-     * Effects run first, followed by decor recomputation and change signals.
-     * Nested actions reuse this boundary; remaining work runs after this round.
+     * Recompute decor, run effects, then produce change signals.
+     * Drain successive rounds within the action that scheduled them.
      *
      * @returns Nothing.
      */
-    @useAction()
     private resolve() {
-        effectResolver.resolve();
-        decorProducerResolver.resolve();
-        eventProducerResolver.resolve();
-        frameProducerResolver.resolve();
+        while (this.precheck()) {
+            decorProducerResolver.resolve();
+            effectResolver.resolve();
+            eventProducerResolver.resolve();
+            frameProducerResolver.resolve();
+        }
     }
 }
 

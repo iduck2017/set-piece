@@ -6,7 +6,6 @@ import { memoResolver } from "../memo/memo-resolver";
 import { Model } from "../model";
 import { modelResolver } from "./model-resolver";
 import { routeResolver } from "../route/route-resolver";
-import { refResolver } from "../ref/ref-resolver";
 import { Constructor } from "../types";
 import { useAction } from "../hooks/use-action";
 import { actionManager } from "../effect/action-manager";
@@ -42,7 +41,7 @@ export class BlinkManager {
     /**
      * Check whether any blink-scoped resolver has pending work.
      *
-     * @returns True when initialization, route/ref updates, memo recomputation,
+     * @returns True when initialization, route updates, memo recomputation,
      * or consumer binding work is queued.
      */
     protected precheck() {
@@ -50,7 +49,6 @@ export class BlinkManager {
             modelResolver.check() ||
             routeResolver.check() ||
             memoResolver.check() ||
-            refResolver.check() ||
             decorConsumerResolver.check() ||
             eventConsumerResolver.check() ||
             frameConsumerResolver.check() ||
@@ -97,8 +95,8 @@ export class BlinkManager {
     /**
      * Resolve one round of blink-scoped queues in dependency order.
      *
-     * Initialize models, update routes and memos, then validate refs before
-     * refreshing consumer bindings. Decor producers settle in the action phase.
+     * Initialize models and update routes and memos before refreshing consumer
+     * bindings. Decor producers settle in the action phase.
      *
      * @returns Nothing.
      */
@@ -107,8 +105,7 @@ export class BlinkManager {
         modelResolver.resolve();
         routeResolver.resolve();
         memoResolver.resolve();
-        refResolver.resolve();
-        /** Refresh listeners after this round's memo and ref updates. */
+        /** Refresh listeners after this round's memo updates. */
         decorConsumerResolver.resolve();
         eventConsumerResolver.resolve();
         frameConsumerResolver.resolve();

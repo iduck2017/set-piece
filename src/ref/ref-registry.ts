@@ -2,7 +2,7 @@ import type { Model } from "../model";
 import type { AbstractConstructor } from "../types";
 
 /**
- * Stores ref property keys declared by `useRef()`.
+ * Stores ref property keys declared by `useRefer()`.
  */
 class RefRegistry {
     private _keys: Map<AbstractConstructor<Model>, string[]> = new Map();

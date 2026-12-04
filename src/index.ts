@@ -22,7 +22,7 @@ export { useDep } from './hooks/use-dep';
 export { useState } from './hooks/use-state';
 export { useMemo } from './hooks/use-memo';
 export { useEffect } from './hooks/use-effect';
-export { useRef } from './hooks/use-ref';
+export { useRefer } from './hooks/use-refer';
 
 /** Relationship hooks */
 export { useChild } from './hooks/use-child';

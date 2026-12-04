@@ -4,7 +4,7 @@ import { useDep } from "../src/hooks/use-dep";
 import { useMemo } from "../src/hooks/use-memo";
 import { useModel } from "../src/hooks/use-model";
 import { useStore } from "../src/hooks/use-store";
-import { useRef } from "../src/hooks/use-ref";
+import { useRefer } from "../src/hooks/use-refer";
 import { useState } from "../src/hooks/use-state";
 import { storeService } from "../src/store/store-service";
 
@@ -22,7 +22,7 @@ class StoreBase extends Model {
         this._child = value;
     }
 
-    @useRef()
+    @useRefer()
     private _target?: StoreNode;
     public get target() { return this._target; }
     public set target(value: StoreNode | undefined) {
@@ -45,7 +45,7 @@ class StoreNode extends StoreBase {
         this._nodes = value;
     }
 
-    @useRef()
+    @useRefer()
     private _targets?: Array<StoreNode | undefined> = [];
     public get targets() { return this._targets; }
     public set targets(value: Array<StoreNode | undefined> | undefined) {

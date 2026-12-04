@@ -5,7 +5,7 @@ import { useState } from "../src/hooks/use-state";
 import { useStore } from "../src/hooks/use-store";
 import { useChild } from "../src/hooks/use-child";
 import { useEffect } from "../src/hooks/use-effect";
-import { useRef } from "../src/hooks/use-ref";
+import { useRefer } from "../src/hooks/use-refer";
 import { storeService } from "../src/store/store-service";
 
 @useStore('effect-monster')
@@ -21,7 +21,7 @@ class Monster extends Model {
 @useStore('effect-buff')
 @useModel()
 class Buff extends Model {
-    @useRef()
+    @useRefer()
     private _monster?: Monster;
 
     public effectRuns = 0;
