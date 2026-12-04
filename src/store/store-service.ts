@@ -4,6 +4,8 @@ import { stateRegistry } from "../state/state-registry";
 import { childRegistry } from "../child/child-registry";
 import { refRegistry } from "../ref/ref-registry";
 import { useBlink } from "../hooks/use-blink";
+import { decorProducerRegistry } from "../decor/decor-producer-registry";
+import { tagDelegator } from "../tag/tag-delegator";
 
 type ModelList = Array<Model | undefined>;
 type ModelValue = Model | ModelList | undefined;
@@ -25,8 +27,11 @@ class StoreService {
             type: storeRegistry.query(ModelCtor),
         };
         const states = stateRegistry.query(model);
+        const decors = decorProducerRegistry.query(model);
         for (const key of states) {
-            config[key] = Reflect.get(model, key);
+            config[key] = decors.has(key)
+                ? tagDelegator.get(model, key)
+                : Reflect.get(model, key);
         }
 
         /** Preserve child field shapes and array slots. */
